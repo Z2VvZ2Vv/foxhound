@@ -1,6 +1,7 @@
 //! Preflight for the launcher, scripts and direct `run --execute` callers.
 
 use std::fs::{self, File, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -33,9 +34,10 @@ pub fn run(exe: &Path, console: Console, best_effort: bool) -> Result<()> {
     let cfg = victory_core::Config::load()?;
     let shaders = cfg.cache_subdir("shaders")?;
     let pipelines = cfg.cache_subdir("pipelines")?;
-    let lock = OpenOptions::new().read(true).write(true).create(true).truncate(false)
-        .open(pipelines.join("prepare.lock"))?;
-    lock.try_lock().context("another preparation is already using this cache")?;
+    // Keep an exclusive Windows handle open for the entire preparation.
+    let lock_path = pipelines.join("prepare.lock");
+    let _lock = OpenOptions::new().write(true).create(true).truncate(false).share_mode(0)
+        .open(&lock_path).with_context(|| format!("opening exclusive preparation lock {}", lock_path.display()))?;
     seed_catalog(&pipelines)?;
     let has_catalog = known::count(&pipelines) != 0;
     if !best_effort {
